@@ -11,42 +11,55 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            os: linux
-            arch: amd64
-            label: linux-amd64
-            ext: ""
-          - runner: ubuntu-latest
-            os: linux
-            arch: arm64
-            label: linux-arm64
-            ext: ""
-          - runner: macos-latest
-            os: darwin
-            arch: arm64
-            label: macos-apple-silicon
-            ext: ""
-          - runner: windows-latest
-            os: windows
-            arch: amd64
-            label: windows-amd64
-            ext: ".exe"
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
           go-version: 'stable'
-      - uses: acifani/setup-tinygo@v3
-        with:
-          tinygo-version: '0.45.0'
-          install-binaryen: 'false'
-      - name: Build and zip
-        shell: bash
+
+      - name: Cross-compile and zip each target separately
+        env:
+          CGO_ENABLED: 0
         run: |
-          mkdir -p dist "tmp_${{ matrix.label }}"
-          GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} tinygo build -opt=2 -no-debug -gc=leaking -o "tmp_${{ matrix.label }}/extar${{ matrix.ext }}" .
-          (cd "tmp_${{ matrix.label }}" && zip -r "../dist/extar-${{ matrix.label }}.zip" "extar${{ matrix.ext }}")
+          mkdir -p dist
+
+          build_and_zip() {
+            local os=$1
+            local arch=$2
+            local label=$3
+            local ext=$4
+
+            mkdir -p "tmp_${label}"
+            GOOS=$os GOARCH=$arch go build -ldflags="-s -w" -o "tmp_${label}/extar${ext}" .
+            (cd "tmp_${label}" && zip -r "../dist/extar-${label}.zip" "extar${ext}")
+            rm -rf "tmp_${label}"
+          }
+
+          # Linux (ELF)
+          build_and_zip linux amd64 linux-amd64 ""
+          build_and_zip linux arm64 linux-arm64 ""
+
+          # macOS (Mach-O)
+          build_and_zip darwin amd64 macos-intel ""
+          build_and_zip darwin arm64 macos-apple-silicon ""
+
+          # Windows (.exe)
+          build_and_zip windows amd64 windows-amd64 ".exe"
+          build_and_zip windows arm64 windows-arm64 ".exe"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: extar-binaries
+          path: dist/*.zip
+
+      - name: Publish GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip 
+make it use extar instad
