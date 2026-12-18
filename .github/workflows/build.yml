@@ -21,9 +21,13 @@ jobs:
         with:
           go-version: 'stable'
 
+      - name: Set up TinyGo
+        uses: acifani/setup-tinygo@v3
+        with:
+          tinygo-version: '0.45.0'
+          install-binaryen: 'false'
+
       - name: Cross-compile and zip each target separately
-        env:
-          CGO_ENABLED: 0
         run: |
           mkdir -p dist
 
@@ -34,7 +38,7 @@ jobs:
             local ext=$4
 
             mkdir -p "tmp_${label}"
-            GOOS=$os GOARCH=$arch go build -ldflags="-s -w" -o "tmp_${label}/extar${ext}" .
+            GOOS=$os GOARCH=$arch tinygo build -opt=2 -no-debug -gc=leaking -o "tmp_${label}/extar${ext}" .
             (cd "tmp_${label}" && zip -r "../dist/extar-${label}.zip" "extar${ext}")
             rm -rf "tmp_${label}"
           }
